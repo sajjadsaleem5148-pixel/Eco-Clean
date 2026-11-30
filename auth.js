@@ -4,10 +4,12 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import connectDB from "@/lib/db/connect";
 import User from "@/models/User";
+import { secondFactorAllows } from "@/services/mfa";
 
 const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1).max(200),
+  mfaCode: z.string().trim().max(32).optional(),
 });
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -15,7 +17,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   pages: { signIn: "/login" },
   providers: [
     Credentials({
-      credentials: { email: {}, password: {} },
+      credentials: { email: {}, password: {}, mfaCode: {} },
       async authorize(raw) {
         const parsed = loginSchema.safeParse(raw);
         if (!parsed.success) return null;
@@ -24,12 +26,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const user = await User.findOne({
           email: parsed.data.email,
           deletedAt: null,
-        }).select("+passwordHash");
+        }).select("+passwordHash +mfaSecret +mfaBackupCodes");
 
         if (!user || user.status !== "ACTIVE") return null;
 
         const ok = await bcrypt.compare(parsed.data.password, user.passwordHash);
         if (!ok) return null;
+
+        // A person with multi-factor sign-in on needs a right, unused code. This is the real gate.
+        const allowed = await secondFactorAllows(user, parsed.data.mfaCode);
+        if (!allowed) return null;
 
         return {
           id: user._id.toString(),

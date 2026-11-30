@@ -6,10 +6,12 @@ import { signIn, signOut } from "@/auth";
 import { ADMIN_ROLES } from "@/lib/permissions/roles";
 import { hit, makeKey, getClientIp } from "@/lib/security/rateLimit";
 import { getRoleByEmail } from "@/lib/auth/home";
+import { passwordNeedsCode } from "@/services/mfa";
 
 export async function adminLoginAction(prevState, formData) {
   const email = String(formData.get("email") || "").trim().toLowerCase();
   const password = String(formData.get("password") || "");
+  const mfaCode = String(formData.get("mfaCode") || "").trim();
   if (!email || !password) return { error: "Please enter your email and password." };
 
   try {
@@ -22,10 +24,19 @@ export async function adminLoginAction(prevState, formData) {
       return { error: "Too many login attempts. Please try again in 15 minutes." };
     }
 
+    // Step one: a right password on an account with MFA on only asks for the code. Nobody is signed in yet.
+    if (!mfaCode && (await passwordNeedsCode(email, password))) {
+      return { needsCode: true };
+    }
+
     try {
-      await signIn("credentials", { email, password, redirect: false });
+      await signIn("credentials", { email, password, mfaCode, redirect: false });
     } catch (err) {
-      if (err instanceof AuthError) return { error: "Incorrect email or password." };
+      if (err instanceof AuthError) {
+        return mfaCode
+          ? { error: "Incorrect email, password or code.", needsCode: true }
+          : { error: "Incorrect email or password." };
+      }
       throw err;
     }
 

@@ -14,6 +14,10 @@ const userSchema = new mongoose.Schema(
     sessionVersion: { type: Number, default: 0 },
     serviceZone: { type: mongoose.Schema.Types.ObjectId, ref: "ServiceZone" },
     isRootAdmin: { type: Boolean, default: false },
+    mfaEnabled: { type: Boolean, default: false },
+    mfaSecret: { type: String, select: false },
+    mfaBackupCodes: { type: [String], select: false, default: undefined },
+    mfaLastCounter: { type: Number },
     deletedAt: { type: Date, default: null },
   },
   { timestamps: true }
